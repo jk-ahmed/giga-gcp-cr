@@ -1,0 +1,84 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#       http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Builds the GIGA image and deploys it to Cloud Run. Connect it to a Cloud Build
+# trigger on the main branch: every push builds and deploys.
+#
+# One-time prerequisites (see README, "Deploy with a Cloud Build trigger"):
+#   - Secret Manager secrets <_SERVICE>-ads-client-secret,
+#     <_SERVICE>-ads-refresh-token and <_SERVICE>-app-login-password exist, and the
+#     runtime service account (_SERVICE_ACCOUNT) can read them.
+#   - The service account running the build may deploy Cloud Run services, act as
+#     _SERVICE_ACCOUNT and push to the gcr.io Artifact Registry repository.
+#
+# Public access: this deploys with --allow-unauthenticated; the app's own login
+# page (APP_LOGIN_USER / APP_LOGIN_PASSWORD) is the protection. For IAP instead,
+# replace --allow-unauthenticated with: --iap --no-allow-unauthenticated
+
+substitutions:
+  _REGION: asia-south1
+  _SERVICE: giga-app
+  _SERVICE_ACCOUNT: giga-app@YOUR_PROJECT_ID.iam.gserviceaccount.com
+  _MEMORY: 4Gi
+  _MAX_INSTANCES: '2'
+  _GCP_BUCKET: YOUR_PROJECT_ID-giga
+  # Identifiers, not secrets. The client secret, refresh token and login password
+  # come from Secret Manager below.
+  _GOOGLE_ADS_CLIENT_ID: YOUR_OAUTH_CLIENT_ID.apps.googleusercontent.com
+  _GOOGLE_ADS_CUSTOMER_ID: 'YOUR_CUSTOMER_ID_DIGITS_ONLY'
+  _APP_LOGIN_USER: your-login-user@example.com
+
+steps:
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - --tag=gcr.io/$PROJECT_ID/$_SERVICE:$BUILD_ID
+      - --tag=gcr.io/$PROJECT_ID/$_SERVICE:latest
+      - .
+
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: [push, --all-tags, 'gcr.io/$PROJECT_ID/$_SERVICE']
+
+  - id: deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - $_SERVICE
+      - --image=gcr.io/$PROJECT_ID/$_SERVICE:$BUILD_ID
+      - --region=$_REGION
+      - --project=$PROJECT_ID
+      - --service-account=$_SERVICE_ACCOUNT
+      - --memory=$_MEMORY
+      - --max-instances=$_MAX_INSTANCES
+      # "^~^" makes "~" the separator between KEY=VALUE pairs (values such as the
+      # login e-mail address contain "@" and "," so those cannot be used).
+      - --set-env-vars=^~^GCP_PROJECT_ID=$PROJECT_ID~GCP_BUCKET=$_GCP_BUCKET~GOOGLE_ADS_CLIENT_ID=$_GOOGLE_ADS_CLIENT_ID~GOOGLE_ADS_CUSTOMER_ID=$_GOOGLE_ADS_CUSTOMER_ID~GOOGLE_ADS_USE_PROTO_PLUS=True~APP_LOGIN_USER=$_APP_LOGIN_USER
+      - --set-secrets=GOOGLE_ADS_CLIENT_SECRET=$_SERVICE-ads-client-secret:latest,GOOGLE_ADS_REFRESH_TOKEN=$_SERVICE-ads-refresh-token:latest,APP_LOGIN_PASSWORD=$_SERVICE-app-login-password:latest
+      - --allow-unauthenticated
+      - --quiet
+
+images:
+  - gcr.io/$PROJECT_ID/$_SERVICE:$BUILD_ID
+  - gcr.io/$PROJECT_ID/$_SERVICE:latest
+
+options:
+  # Required when the trigger runs as a user-specified service account.
+  logging: CLOUD_LOGGING_ONLY
+  machineType: E2_HIGHCPU_8
+
+timeout: 1800s
