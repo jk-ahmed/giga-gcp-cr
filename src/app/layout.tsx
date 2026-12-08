@@ -14,12 +14,23 @@ limitations under the License.
 */
 
 import type {Metadata} from 'next';
-import {Inter, Outfit} from 'next/font/google';
+import localFont from 'next/font/local';
 import SignOutButton from '../components/SignOutButton';
 import './globals.css';
 
-const inter = Inter({subsets: ['latin'], variable: '--font-inter'});
-const outfit = Outfit({subsets: ['latin'], variable: '--font-outfit'});
+// Self-hosted (npm packages) so the build does not need to reach Google Fonts.
+const inter = localFont({
+  src: '../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2',
+  weight: '100 900',
+  display: 'swap',
+  variable: '--font-inter',
+});
+const outfit = localFont({
+  src: '../../node_modules/@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2',
+  weight: '100 900',
+  display: 'swap',
+  variable: '--font-outfit',
+});
 
 export const metadata: Metadata = {
   title: 'GIGA - Google Marketing Solutions',
