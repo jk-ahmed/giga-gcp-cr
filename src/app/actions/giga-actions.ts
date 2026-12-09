@@ -286,6 +286,63 @@ export async function getLocationById(id: string) {
   }
   return {id, name: `Location (${id})`};
 }
+/**
+ * Lists the Google Ads accounts the configured OAuth credentials (client ID,
+ * client secret and refresh token) can access, with a display name where it can
+ * be read. Used to pick an account without knowing its ID.
+ */
+export async function listAccessibleAdsAccounts(): Promise<{
+  accounts: {id: string; name: string; manager: boolean}[];
+  error?: string;
+}> {
+  try {
+    const clientId = getEnvVar('GOOGLE_ADS_CLIENT_ID', '').trim();
+    const clientSecret = getEnvVar('GOOGLE_ADS_CLIENT_SECRET', '').trim();
+    const refreshToken = getEnvVar('GOOGLE_ADS_REFRESH_TOKEN', '').trim();
+    const developerToken = (
+      properties.DEVELOPER_TOKEN || getEnvVar('GOOGLE_ADS_DEVELOPER_TOKEN', '')
+    ).trim();
+    const api = new GoogleAdsApi({
+      client_id: clientId,
+      client_secret: clientSecret,
+      developer_token: developerToken,
+    });
+    const response = await api.listAccessibleCustomers(refreshToken);
+    const ids = (response.resource_names || [])
+      .map(name => name.replace('customers/', ''))
+      .slice(0, 50);
+
+    const accounts = await Promise.all(
+      ids.map(async id => {
+        try {
+          const customer = api.Customer({
+            customer_id: id,
+            refresh_token: refreshToken,
+          });
+          const rows = await customer.query(
+            'SELECT customer.descriptive_name, customer.manager FROM customer LIMIT 1',
+          );
+          return {
+            id,
+            name: rows?.[0]?.customer?.descriptive_name || '',
+            manager: !!rows?.[0]?.customer?.manager,
+          };
+        } catch {
+          // Name is best-effort (e.g. not readable without a manager login).
+          return {id, name: '', manager: false};
+        }
+      }),
+    );
+    return {accounts};
+  } catch (e) {
+    console.error('Failed to list accessible Google Ads accounts', e);
+    return {
+      accounts: [],
+      error: e instanceof Error ? e.message : 'Could not list accounts',
+    };
+  }
+}
+
 export async function getScriptPropertiesConfiguration(
   localConfig?: Record<string, string>,
 ) {

@@ -904,10 +904,33 @@ const SettingsModal = ({
   const [localKeywordLimit, setLocalKeywordLimit] = useState(keywordLimit);
   const [localAdsId, setLocalAdsId] = useState(configStatus.adsAccountId || '');
   const [localDevToken, setLocalDevToken] = useState('');
+  const [adsAccounts, setAdsAccounts] = useState([]);
+  const [adsAccountsLoading, setAdsAccountsLoading] = useState(false);
+  const [adsAccountsError, setAdsAccountsError] = useState('');
   const [localSpreadsheetUrl, setLocalSpreadsheetUrl] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [infoModalOpen, setInfoModalOpen] = useState(false);
   const adsInputRef = useRef(null);
+
+  const loadAdsAccounts = async () => {
+    setAdsAccountsLoading(true);
+    setAdsAccountsError('');
+    try {
+      const result = await serverActions.listAccessibleAdsAccounts();
+      setAdsAccounts(result.accounts);
+      if (result.error) {
+        setAdsAccountsError(result.error);
+      } else if (result.accounts.length === 0) {
+        setAdsAccountsError(
+          'No accessible accounts found for these credentials.',
+        );
+      }
+    } catch (e) {
+      setAdsAccountsError('Could not load accounts.');
+    } finally {
+      setAdsAccountsLoading(false);
+    }
+  };
 
   // Sync with props when modal opens
   useEffect(() => {
@@ -1140,8 +1163,7 @@ const SettingsModal = ({
                 <select
                   ref={insightsModelRef}
                   value={
-                    localGeminiConfig.insightsModelId ||
-                    'gemini-3.8-flash'
+                    localGeminiConfig.insightsModelId || 'gemini-3.8-flash'
                   }
                   onChange={e =>
                     setLocalGeminiConfig({
@@ -1548,6 +1570,43 @@ const SettingsModal = ({
                       </div>
                     )}
                   </div>
+                  <div style={{marginTop: '8px'}}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={loadAdsAccounts}
+                      disabled={adsAccountsLoading}
+                    >
+                      {adsAccountsLoading
+                        ? 'Loading accounts...'
+                        : 'Load accessible accounts'}
+                    </button>
+                    {adsAccounts.length > 0 && (
+                      <select
+                        value={localAdsId.replaceAll('-', '')}
+                        onChange={e => setLocalAdsId(e.target.value)}
+                        style={{
+                          width: '100%',
+                          boxSizing: 'border-box',
+                          marginTop: '8px',
+                        }}
+                      >
+                        <option value="">Select an account...</option>
+                        {adsAccounts.map(a => (
+                          <option key={a.id} value={a.id}>
+                            {a.id}
+                            {a.name ? ` - ${a.name}` : ''}
+                            {a.manager ? ' (manager)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {adsAccountsError && (
+                      <div style={{color: '#dc2626', marginTop: '4px'}}>
+                        {adsAccountsError}
+                      </div>
+                    )}
+                  </div>
                 </div>
                 <div className="input-group">
                   <label
@@ -1771,9 +1830,9 @@ const SettingsModal = ({
             {infoModalOpen === 'developer_token' && (
               <p>
                 Google Ads developer tokens were sunset on September 9, 2026.
-                The token is optional and ignored by the API servers; access
-                is now determined by the access level of the Google Cloud
-                project that owns your OAuth client.
+                The token is optional and ignored by the API servers; access is
+                now determined by the access level of the Google Cloud project
+                that owns your OAuth client.
                 <br />
                 <br />
                 <a
@@ -2628,7 +2687,10 @@ const ExploreTab = ({
       }
 
       const searchVolume = item.latestSearchVolume || 0;
-      if (filters.minVolume !== '' && searchVolume < Number(filters.minVolume)) {
+      if (
+        filters.minVolume !== '' &&
+        searchVolume < Number(filters.minVolume)
+      ) {
         return false;
       }
 
@@ -3268,7 +3330,8 @@ const ExploreTab = ({
                     marginTop: '4px',
                   }}
                 >
-                  Comma-separated audience interest areas to emphasize in keyword generation. Leave empty to use defaults.
+                  Comma-separated audience interest areas to emphasize in
+                  keyword generation. Leave empty to use defaults.
                 </div>
               </div>
             </div>
@@ -4505,8 +4568,7 @@ const InsightsTab = ({
   const [selectedImage, setSelectedImage] = React.useState(null);
   const [activeInfoModal, setActiveInfoModal] = React.useState(null);
 
-  const insightsModelId =
-    geminiConfig?.insightsModelId || 'gemini-3.8-flash';
+  const insightsModelId = geminiConfig?.insightsModelId || 'gemini-3.8-flash';
   const insightsModelName = MODEL_NAMES?.[insightsModelId] || insightsModelId;
 
   return (
@@ -6355,7 +6417,10 @@ const GigaApp = ({onReset, isDemoMode}) => {
           finalGeminiPrompt += `\nLocation: ${countryName}`;
         }
         const signals = interestSignals
-          ? interestSignals.split(',').map(s => s.trim()).filter(Boolean)
+          ? interestSignals
+              .split(',')
+              .map(s => s.trim())
+              .filter(Boolean)
           : [];
         if (signals.length > 0) {
           finalGeminiPrompt += `\n- Prioritize and emphasize keywords related to these audience interest areas: ${signals.join(', ')}.`;
